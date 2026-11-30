@@ -482,7 +482,7 @@
   },
   "prePool": {
     "label": "Pre-pool",
-    "intro": "Newly uploaded cases – can be distributed already, visible to the team in “New” from the 3rd day at 6:00.",
+    "intro": "Newly uploaded cases – can be distributed already, visible to the team in “New” from the 3rd day at 6:00 (a weekend counts as one day).",
     "releaseAll": "Release all now",
     "released": "{count} cases released.",
     "until": "Pre-pool until {date}",

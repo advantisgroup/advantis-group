@@ -482,7 +482,7 @@
   },
   "prePool": {
     "label": "Pre-Pool",
-    "intro": "Neu hochgeladene Fälle – schon verteilbar, für die Kolleginnen ab dem 3. Tag um 6 Uhr in „Neu“ sichtbar.",
+    "intro": "Neu hochgeladene Fälle – schon verteilbar, für die Kolleginnen ab dem 3. Tag um 6 Uhr in „Neu“ sichtbar (Wochenende zählt als ein Tag).",
     "releaseAll": "Alle jetzt freigeben",
     "released": "{count} Fälle freigegeben.",
     "until": "Pre-Pool bis {date}",

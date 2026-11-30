@@ -195,6 +195,17 @@ describe("Pre-Pool release time", () => {
       "2026-07-09T04:00:00.000Z",
     );
   });
+
+  test("a weekend counts as one day", () => {
+    const at = (d: number) =>
+      new Date(prePoolRelease(Date.UTC(2026, 10, d, 9, 0))).toISOString().slice(0, 10);
+    // 18.11.2026 is a Wednesday.
+    expect(at(18)).toBe("2026-11-21"); // Wed → Sat
+    expect(at(19)).toBe("2026-11-23"); // Thu → Mon
+    expect(at(20)).toBe("2026-11-24"); // Fri → Tue
+    expect(at(21)).toBe("2026-11-25"); // Sat → Wed
+    expect(at(22)).toBe("2026-11-25"); // Sun → Wed
+  });
 });
 
 describe("feedback 03.11. helpers", () => {
