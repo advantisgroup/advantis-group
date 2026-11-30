@@ -36,6 +36,7 @@ import {
 import { useErrorHandler } from "@/hooks/use-error-handler";
 import { cn } from "@/lib/utils";
 
+import { Deputies } from "./Deputies";
 import { type CaseRow, followUpDue, isOpen, todayIso } from "./shared";
 
 type Person = FunctionReturnType<typeof api.performance.onboarding.assignees>[number];
@@ -45,6 +46,8 @@ interface Load {
   name: string;
   member: boolean;
   paused: boolean;
+  /** Away (holiday cover) until this day. */
+  absentUntil: string | null;
   lead: boolean;
   fresh: number;
   inProgress: number;
@@ -80,6 +83,7 @@ export function DistributionPanel({
         name: p.name,
         member: p.member,
         paused: p.paused,
+        absentUntil: p.absentUntil,
         lead: p.lead,
         fresh: 0,
         inProgress: 0,
@@ -110,6 +114,7 @@ export function DistributionPanel({
         <Distribute loads={loads} pool={pool} />
         <Reassign loads={loads} />
       </div>
+      <Deputies people={people} />
       <TeamSetup people={people} isAdmin={isAdmin} />
     </div>
   );
@@ -146,7 +151,15 @@ function TeamLoad({ loads, pool }: { loads: Load[]; pool: CaseRow[] }) {
                   <span className="font-medium">{l.name}</span>
                   <span className="ml-2 inline-flex gap-1">
                     {l.lead && <Badge variant="secondary">{t("dist.leadBadge")}</Badge>}
-                    {l.paused && <Badge variant="warning">{t("dist.pausedBadge")}</Badge>}
+                    {l.absentUntil ? (
+                      <Badge variant="warning">
+                        {t("deputy.awayBadge", {
+                          until: l.absentUntil.split("-").reverse().join("."),
+                        })}
+                      </Badge>
+                    ) : (
+                      l.paused && <Badge variant="warning">{t("dist.pausedBadge")}</Badge>
+                    )}
                     {!l.member && <Badge variant="muted">{t("dist.notMemberBadge")}</Badge>}
                   </span>
                 </TableCell>

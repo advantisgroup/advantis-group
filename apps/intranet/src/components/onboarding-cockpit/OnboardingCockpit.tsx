@@ -21,6 +21,7 @@ import {
   Eye,
   Flag,
   Inbox,
+  Palmtree,
   Plus,
   Rocket,
 } from "lucide-react";
@@ -100,6 +101,8 @@ type KpiFilter = "open" | "prio" | "due" | "case" | "unassigned" | "done" | "all
 const ALL = "__all";
 const NO_SITUATION = "__none_situation";
 const SELF = "__self";
+const COVER_ALL = "__all";
+const COVER_MINE = "__mine";
 const NOBODY = "__none";
 
 type Assignee = { userId: Id<"users">; name: string };
@@ -137,11 +140,22 @@ export function OnboardingCockpit() {
   const assignees = useQuery(api.performance.onboarding.assignees, realManage ? {} : "skip");
   const statusConfig = useQuery(api.performance.onboarding.statusConfig, allowed ? {} : "skip");
   const [archiveView, setArchiveView] = useState<ClosedList | "archived">("winback");
+  /** Holiday cover: all cases, only the own ones, or one covered colleague's. */
+  const [coverView, setCoverView] = useState<string>(COVER_ALL);
   const viewAsName = viewAs ? assignees?.find((a) => a.userId === viewAs)?.name : null;
 
   const today = todayIso();
   const order = useMemo(() => workOrder(today), [today]);
-  const open = (cases ?? []).filter(isOpen);
+  const coveredNames = [
+    ...new Set((cases ?? []).map((c) => c.coveredFor).filter((x): x is string => !!x)),
+  ];
+  // A colleague no longer covered (cover ended, other "Ansicht als") → all.
+  const cover =
+    coverView === COVER_MINE || coveredNames.includes(coverView) ? coverView : COVER_ALL;
+  const coverMatch = (c: { coveredFor: string | null }) =>
+    cover === COVER_ALL || (cover === COVER_MINE ? !c.coveredFor : c.coveredFor === cover);
+  const shown = coveredNames.length > 0 ? (cases ?? []).filter(coverMatch) : (cases ?? []);
+  const open = shown.filter(isOpen);
   const prio = open.filter((c) => c.prio).sort(order);
   const followUps = open.filter((c) => c.nextFollowUp).sort(byFollowUp);
 
@@ -244,6 +258,35 @@ export function OnboardingCockpit() {
             </Button>
           </div>
         )}
+        {coveredNames.length > 0 && (
+          <div className="flex flex-wrap items-center gap-3 rounded-xl border border-warn/40 bg-warn/5 px-4 py-2.5 text-sm">
+            <Palmtree className="h-4 w-4 text-warn" />
+            <span className="mr-auto">
+              {t("deputy.banner", { names: coveredNames.join(", ") })}
+            </span>
+            <CountTabs
+              tabs={[
+                {
+                  value: COVER_ALL,
+                  label: t("deputy.filterAll"),
+                  count: (cases ?? []).filter(isOpen).length,
+                },
+                {
+                  value: COVER_MINE,
+                  label: t("deputy.filterMine"),
+                  count: (cases ?? []).filter((c) => isOpen(c) && !c.coveredFor).length,
+                },
+                ...coveredNames.map((n) => ({
+                  value: n,
+                  label: t("deputy.filterFor", { name: n }),
+                  count: (cases ?? []).filter((c) => isOpen(c) && c.coveredFor === n).length,
+                })),
+              ]}
+              value={cover}
+              onChange={setCoverView}
+            />
+          </div>
+        )}
         {tab === "cases" && (
           <TransferInbox
             asUserId={viewAs}
@@ -254,12 +297,7 @@ export function OnboardingCockpit() {
         <CountTabs tabs={tabs} value={tab} onChange={setTab} />
 
         {tab === "cases" && (
-          <CasesView
-            cases={cases ?? []}
-            canManage={canManage}
-            assignees={assignees}
-            onOpen={setOpenId}
-          />
+          <CasesView cases={shown} canManage={canManage} assignees={assignees} onOpen={setOpenId} />
         )}
         {tab === "prio" && (
           <section className="space-y-3">
@@ -1030,6 +1068,12 @@ function CaseTable({
                   {c.status === "fresh" && c.prePoolUntil !== null && c.prePoolUntil > now && (
                     <Badge variant="outline" className="border-dashed px-1.5 py-0 text-[10px]">
                       {t("prePool.until", { date: formatDateTime(c.prePoolUntil, locale) })}
+                    </Badge>
+                  )}
+                  {c.coveredFor && (
+                    <Badge variant="warning" className="gap-1 px-1.5 py-0 text-[10px]">
+                      <Palmtree className="h-2.5 w-2.5" />
+                      {t("deputy.badge", { name: c.coveredFor })}
                     </Badge>
                   )}
                   {c.prio && isOpen(c) && (
