@@ -482,11 +482,33 @@
   },
   "prePool": {
     "label": "Pre-pool",
-    "intro": "Newly uploaded cases – can be distributed already, visible to the team in “New” from the 3rd day at 6:00.",
+    "intro": "Newly uploaded cases – can be distributed already, visible to the team in “New” from the 3rd day at 6:00 (a weekend counts as one day).",
     "releaseAll": "Release all now",
     "released": "{count} cases released.",
     "until": "Pre-pool until {date}",
     "caseInfo": "Pre-pool: visible to the assignee from {date}.",
     "releaseOne": "Release now"
+  },
+  "deputy": {
+    "title": "Holiday cover",
+    "hint": "While someone is away, the deputy also sees her cases in her cockpit (marked “for …”) and works follow-ups and important calls. The cases stay with the absent colleague, who gets no new cases meanwhile. Ends automatically after “Until”.",
+    "owner": "Away",
+    "deputy": "Covered by",
+    "from": "From",
+    "until": "Until (inclusive)",
+    "save": "Set up cover",
+    "saved": "Cover set up.",
+    "ended": "Cover ended.",
+    "line": "{owner} → covered by {deputy}, {from}–{until}",
+    "active": "running",
+    "upcoming": "planned",
+    "end": "End",
+    "remove": "Remove",
+    "awayBadge": "Away until {until}",
+    "banner": "You are covering for {names} – their cases are marked “for …”. What you log shows as “on behalf of” in the history.",
+    "filterAll": "All",
+    "filterMine": "Only mine",
+    "filterFor": "For {name}",
+    "badge": "for {name}"
   }
 }

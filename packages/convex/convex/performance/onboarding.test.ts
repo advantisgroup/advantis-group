@@ -195,6 +195,17 @@ describe("Pre-Pool release time", () => {
       "2026-07-09T04:00:00.000Z",
     );
   });
+
+  test("a weekend counts as one day", () => {
+    const at = (d: number) =>
+      new Date(prePoolRelease(Date.UTC(2026, 10, d, 9, 0))).toISOString().slice(0, 10);
+    // 18.11.2026 is a Wednesday.
+    expect(at(18)).toBe("2026-11-21"); // Wed → Sat
+    expect(at(19)).toBe("2026-11-23"); // Thu → Mon
+    expect(at(20)).toBe("2026-11-24"); // Fri → Tue
+    expect(at(21)).toBe("2026-11-25"); // Sat → Wed
+    expect(at(22)).toBe("2026-11-25"); // Sun → Wed
+  });
 });
 
 describe("feedback 03.11. helpers", () => {
@@ -400,6 +411,88 @@ describe("onboarding cockpit", () => {
     ]);
     const listed = await melina.query(api.performance.onboarding.list, {});
     expect(listed[0]).toMatchObject({ contactAttempts: 1, lastContactKind: "not_reached" });
+  });
+
+  test("holiday cover: the deputy works the colleague's cases, who gets no new ones", async () => {
+    vi.stubEnv("ONBOARDING_MODE", "live");
+    const { as, ids } = await setup();
+    const admin = as("admin");
+    await admin.mutation(api.performance.onboarding.saveSettings, {
+      memberUserIds: [ids.melina, ids.doreen],
+      pausedUserIds: [],
+    });
+    await importReport(admin, [
+      { customerNumber: "100" },
+      { customerNumber: "200" },
+      { customerNumber: "300" },
+    ]);
+    const all = await admin.query(api.performance.onboarding.list, {});
+    const byNo = (n: string) => all.find((c) => c.customerNumber === n)!._id;
+    await admin.mutation(api.performance.onboarding.assignMany, {
+      caseIds: [byNo("100")],
+      assigneeUserId: ids.melina,
+    });
+    await admin.mutation(api.performance.onboarding.assignMany, {
+      caseIds: [byNo("200")],
+      assigneeUserId: ids.doreen,
+    });
+    const melina = as("melina");
+    // Only admins and team leads set it up.
+    await expect(
+      melina.mutation(api.performance.onboarding.setDeputy, {
+        ownerUserId: ids.doreen,
+        deputyUserId: ids.melina,
+        from: "2020-01-01",
+        until: "2099-12-31",
+      }),
+    ).rejects.toThrow();
+    const deputyId = await admin.mutation(api.performance.onboarding.setDeputy, {
+      ownerUserId: ids.doreen,
+      deputyUserId: ids.melina,
+      from: "2020-01-01",
+      until: "2099-12-31",
+    });
+
+    const mine = await melina.query(api.performance.onboarding.list, {});
+    expect(mine.map((c) => [c.customerNumber, c.coveredFor]).sort()).toEqual([
+      ["100", null],
+      ["200", "Doreen Test"],
+    ]);
+    expect((await melina.query(api.performance.onboarding.me, {})).covering).toEqual([
+      { userId: ids.doreen, name: "Doreen Test" },
+    ]);
+    await melina.mutation(api.performance.onboarding.addContact, {
+      caseId: byNo("200"),
+      kind: "reached",
+      note: "Karten kommen",
+    });
+    const detail = await admin.query(api.performance.onboarding.get, { caseId: byNo("200") });
+    expect(detail.assigneeUserId).toBe(ids.doreen);
+    expect(detail.contacts.find((c) => c.kind === "reached")?.byName).toBe(
+      "Melina Test (i. V. Doreen Test)",
+    );
+
+    // Away: no new cases for Doreen.
+    await expect(
+      admin.mutation(api.performance.onboarding.assignMany, {
+        caseIds: [byNo("300")],
+        assigneeUserId: ids.doreen,
+      }),
+    ).rejects.toThrow(/abwesend/);
+    const people = await admin.query(api.performance.onboarding.assignees, {});
+    expect(people.find((p) => p.userId === ids.doreen)).toMatchObject({
+      paused: true,
+      absentUntil: "2099-12-31",
+    });
+
+    // Ended: back to normal.
+    await admin.mutation(api.performance.onboarding.endDeputy, { deputyId });
+    const after = await melina.query(api.performance.onboarding.list, {});
+    expect(after.map((c) => c.customerNumber)).toEqual(["100"]);
+    await admin.mutation(api.performance.onboarding.assignMany, {
+      caseIds: [byNo("300")],
+      assigneeUserId: ids.doreen,
+    });
   });
 
   test("closing a case clears its follow-up", async () => {

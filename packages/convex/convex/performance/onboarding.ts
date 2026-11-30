@@ -28,6 +28,8 @@ import { onboardingOutcomeValidator } from "../tables/performance";
 import { syncTeamRoster } from "./lib/roster";
 import {
   activeChildren,
+  berlinDay,
+  deputyActive,
   CLOSING_KINDS,
   customerKey,
   DEFAULT_STATUS_CONFIG,
@@ -75,6 +77,9 @@ interface CockpitAccess {
   isAdmin: boolean;
   userId: Id<"users">;
   name: string;
+  /** Holiday cover running today: the people whose cases the caller works
+   * next to her own (owner → name). */
+  covers: Map<Id<"users">, string>;
 }
 
 async function loadSettings(ctx: Ctx): Promise<Doc<"onboardingSettings"> | null> {
@@ -88,7 +93,11 @@ async function loadSettings(ctx: Ctx): Promise<Doc<"onboardingSettings"> | null>
  */
 async function cockpitAccess(ctx: Ctx & { caller: Caller }): Promise<CockpitAccess | null> {
   const caller = ctx.caller;
-  const base = { userId: caller.user._id, name: displayName(caller.user) };
+  const base = {
+    userId: caller.user._id,
+    name: displayName(caller.user),
+    covers: await coversOf(ctx, caller.user._id),
+  };
   if (caller.isAdmin) return { canManage: true, isAdmin: true, ...base };
   const settings = await loadSettings(ctx);
   if (settings?.leadUserIds.includes(caller.user._id)) {
@@ -100,6 +109,45 @@ async function cockpitAccess(ctx: Ctx & { caller: Caller }): Promise<CockpitAcce
     return { canManage: false, isAdmin: false, ...base };
   }
   return null;
+}
+
+// ------------------------------------------------------------ holiday cover
+
+/** Holiday covers running today where `deputyId` stands in (owner → name). */
+async function coversOf(ctx: Ctx, deputyId: Id<"users">): Promise<Map<Id<"users">, string>> {
+  const today = berlinDay(Date.now());
+  const rows = await ctx.db
+    .query("onboardingDeputies")
+    .withIndex("by_deputy", (q) => q.eq("deputyUserId", deputyId))
+    .collect();
+  const out = new Map<Id<"users">, string>();
+  for (const r of rows) {
+    if (deputyActive(r, today))
+      out.set(r.ownerUserId, displayName(await ctx.db.get(r.ownerUserId)));
+  }
+  return out;
+}
+
+/** People away today (a cover runs for them) → the running cover. */
+async function absentOwners(ctx: Ctx): Promise<Map<Id<"users">, Doc<"onboardingDeputies">>> {
+  const today = berlinDay(Date.now());
+  const out = new Map<Id<"users">, Doc<"onboardingDeputies">>();
+  for (const r of await ctx.db.query("onboardingDeputies").collect()) {
+    if (deputyActive(r, today)) out.set(r.ownerUserId, r);
+  }
+  return out;
+}
+
+/** New cases are locked for someone away (Vahan, 30.11.). */
+async function assertNotAbsent(ctx: Ctx, ids: (Id<"users"> | null | undefined)[]): Promise<void> {
+  const absent = await absentOwners(ctx);
+  for (const id of ids) {
+    const cover = id ? absent.get(id) : undefined;
+    if (!cover) continue;
+    const name = displayName(await ctx.db.get(cover.ownerUserId));
+    const until = cover.until.split("-").reverse().join(".");
+    throw invalid(`${name} ist bis ${until} abwesend (Vertretung) und bekommt keine Fälle.`);
+  }
 }
 
 async function requireAccess(ctx: Ctx & { caller: Caller }): Promise<CockpitAccess> {
@@ -122,7 +170,10 @@ async function loadCase(
 ): Promise<Doc<"onboardingCases">> {
   const row = await ctx.db.get(caseId);
   if (!row) throw notFound();
-  if (!access.canManage && row.assigneeUserId !== access.userId) throw notFound();
+  const own =
+    row.assigneeUserId === access.userId ||
+    (!!row.assigneeUserId && access.covers.has(row.assigneeUserId));
+  if (!access.canManage && !own) throw notFound();
   // Pre-Pool cases stay hidden from the consultants until released.
   if (!access.canManage && inPrePool(row, Date.now())) throw notFound();
   return row;
@@ -140,12 +191,19 @@ async function log(
     outcomeKind?: string;
   },
 ): Promise<void> {
+  // Working a covered colleague's case: "Melina (i. V. Dalia)".
+  let byName = access.name;
+  if (access.covers.size > 0) {
+    const row = await ctx.db.get(caseId);
+    const owner = row?.assigneeUserId ? access.covers.get(row.assigneeUserId) : undefined;
+    if (owner) byName = `${access.name} (i. V. ${owner})`;
+  }
   await ctx.db.insert("onboardingContacts", {
     caseId,
     ...entry,
     at: Date.now(),
     byUserId: access.userId,
-    byName: access.name,
+    byName,
   });
 }
 
@@ -446,6 +504,11 @@ export const me = userQuery({
       isAdmin: access?.isAdmin ?? false,
       userId: access?.userId ?? null,
       live: onboardingIsLive(),
+      /** Whose cases the caller covers today (holiday cover). */
+      covering: [...(access?.covers ?? new Map()).entries()].map(([userId, name]) => ({
+        userId,
+        name,
+      })),
     };
   },
 });
@@ -462,11 +525,23 @@ export const list = userQuery({
     const access = await requireAccess(ctx);
     if (args.asUserId && !access.canManage) throw forbidden();
     const ownerId = args.asUserId ?? (access.canManage ? null : access.userId);
+    // A deputy's list also holds the covered colleagues' cases (marked).
+    const covers = !ownerId
+      ? new Map<Id<"users">, string>()
+      : ownerId === access.userId
+        ? access.covers
+        : await coversOf(ctx, ownerId);
     const rows = ownerId
-      ? await ctx.db
-          .query("onboardingCases")
-          .withIndex("by_assignee", (q) => q.eq("assigneeUserId", ownerId))
-          .collect()
+      ? (
+          await Promise.all(
+            [ownerId, ...covers.keys()].map((id) =>
+              ctx.db
+                .query("onboardingCases")
+                .withIndex("by_assignee", (q) => q.eq("assigneeUserId", id))
+                .collect(),
+            ),
+          )
+        ).flat()
       : await ctx.db.query("onboardingCases").collect();
     // A person's own list (consultant, or "Ansicht als") leaves out the
     // Pre-Pool – they only see those cases once released into "Neu".
@@ -485,6 +560,11 @@ export const list = userQuery({
       lastContactAt: r.lastContactAt ?? null,
       lastContactKind: r.lastContactKind ?? null,
       contactAttempts: r.contactAttempts ?? 0,
+      /** Set when the row is a covered colleague's case: her name. */
+      coveredFor:
+        ownerId && r.assigneeUserId && r.assigneeUserId !== ownerId
+          ? (covers.get(r.assigneeUserId) ?? null)
+          : null,
     }));
   },
 });
@@ -549,13 +629,16 @@ export const assignees = userQuery({
     const members = new Set(settings?.memberUserIds ?? []);
     const leads = new Set(settings?.leadUserIds ?? []);
     const paused = new Set(settings?.pausedUserIds ?? []);
+    const absent = await absentOwners(ctx);
     return users
       .map((u) => ({
         userId: u._id,
         name: displayName(u),
         member: members.has(u._id),
         lead: leads.has(u._id),
-        paused: paused.has(u._id),
+        // Away (holiday cover) counts as paused: no new cases.
+        paused: paused.has(u._id) || absent.has(u._id),
+        absentUntil: absent.get(u._id)?.until ?? null,
       }))
       .sort((a, b) => Number(b.member) - Number(a.member) || a.name.localeCompare(b.name, "de"));
   },
@@ -728,6 +811,7 @@ export const update = userMutation({
       const next = args.assigneeUserId ?? undefined;
       if (next !== row.assigneeUserId) {
         if (!access.canManage) throw forbidden("Fälle verteilen nur Admins.");
+        await assertNotAbsent(ctx, [next]);
         const user = next ? await ctx.db.get(next) : null;
         if (next && (!user || user.status !== "active")) throw invalid("Person nicht gefunden.");
         patch.assigneeUserId = next;
@@ -1105,6 +1189,7 @@ export const requestTransfer = userMutation({
     if (!user || user.status !== "active" || !allowed.has(args.toUserId)) {
       throw invalid("Nur an Kolleginnen aus dem Onboarding-Team.");
     }
+    await assertNotAbsent(ctx, [args.toUserId]);
     const note = args.note.trim().slice(0, 1000);
     if (!note) throw invalid("Bitte eine kurze Übergabenotiz schreiben.");
     await ctx.db.patch(row._id, {
@@ -1245,6 +1330,7 @@ export const create = userMutation({
     let assignee: Id<"users"> | undefined = access.canManage
       ? (args.assigneeUserId ?? undefined)
       : access.userId;
+    if (access.canManage) await assertNotAbsent(ctx, [assignee]);
     if (assignee) {
       const user = await ctx.db.get(assignee);
       if (!user || user.status !== "active") assignee = undefined;
@@ -1267,6 +1353,88 @@ export const create = userMutation({
     });
     await log(ctx, access, id, { kind: "created" });
     return id;
+  },
+});
+
+// ------------------------------------------------------------ holiday cover
+
+/** Running and upcoming holiday covers (admins and team leads). */
+export const deputies = userQuery({
+  args: {},
+  handler: async (ctx) => {
+    await requireManage(ctx);
+    const today = berlinDay(Date.now());
+    const rows = (await ctx.db.query("onboardingDeputies").collect()).filter(
+      (r) => r.endedAt === undefined && r.until >= today,
+    );
+    const out = [];
+    for (const r of rows) {
+      out.push({
+        _id: r._id,
+        ownerUserId: r.ownerUserId,
+        ownerName: displayName(await ctx.db.get(r.ownerUserId)),
+        deputyUserId: r.deputyUserId,
+        deputyName: displayName(await ctx.db.get(r.deputyUserId)),
+        from: r.from,
+        until: r.until,
+        active: deputyActive(r, today),
+        createdByName: r.createdByName,
+      });
+    }
+    return out.sort((a, b) => a.from.localeCompare(b.from));
+  },
+});
+
+/** Sets up a holiday cover: `deputyUserId` works `ownerUserId`'s cases
+ * from `from` to `until` (inclusive). Admins and team leads only. */
+export const setDeputy = userMutation({
+  args: {
+    ownerUserId: v.id("users"),
+    deputyUserId: v.id("users"),
+    from: v.string(),
+    until: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const access = await requireManage(ctx);
+    const from = isoDate(args.from, "Von");
+    const until = isoDate(args.until, "Bis");
+    if (until < from) throw invalid("„Bis“ liegt vor „Von“.");
+    if (until < berlinDay(Date.now())) throw invalid("Der Zeitraum liegt in der Vergangenheit.");
+    if (args.ownerUserId === args.deputyUserId) throw invalid("Niemand vertritt sich selbst.");
+    const settings = await loadSettings(ctx);
+    const team = new Set([...(settings?.memberUserIds ?? []), ...(settings?.leadUserIds ?? [])]);
+    for (const id of [args.ownerUserId, args.deputyUserId]) {
+      const user = await ctx.db.get(id);
+      if (!user || user.status !== "active" || !team.has(id)) {
+        throw invalid("Nur Kolleginnen aus dem Onboarding-Team.");
+      }
+    }
+    const overlaps = (
+      await ctx.db
+        .query("onboardingDeputies")
+        .withIndex("by_owner", (q) => q.eq("ownerUserId", args.ownerUserId))
+        .collect()
+    ).some((r) => r.endedAt === undefined && r.from <= until && from <= r.until);
+    if (overlaps) throw invalid("Für diesen Zeitraum gibt es schon eine Vertretung.");
+    return await ctx.db.insert("onboardingDeputies", {
+      ownerUserId: args.ownerUserId,
+      deputyUserId: args.deputyUserId,
+      from,
+      until,
+      createdAt: Date.now(),
+      createdByName: access.name,
+    });
+  },
+});
+
+/** Ends a holiday cover early (or removes an upcoming one). */
+export const endDeputy = userMutation({
+  args: { deputyId: v.id("onboardingDeputies") },
+  handler: async (ctx, args) => {
+    await requireManage(ctx);
+    const row = await ctx.db.get(args.deputyId);
+    if (!row || row.endedAt !== undefined) throw notFound();
+    await ctx.db.patch(row._id, { endedAt: Date.now() });
   },
 });
 
@@ -1298,6 +1466,7 @@ export const assignMany = userMutation({
   handler: async (ctx, args) => {
     const access = await requireManage(ctx);
     if (args.caseIds.length > 500) throw invalid("Höchstens 500 Fälle auf einmal.");
+    await assertNotAbsent(ctx, [args.assigneeUserId]);
     const user = args.assigneeUserId ? await ctx.db.get(args.assigneeUserId) : null;
     if (args.assigneeUserId && (!user || user.status !== "active")) {
       throw invalid("Person nicht gefunden.");
@@ -1359,6 +1528,10 @@ export const distribute = userMutation({
     const total = wanted.reduce((sum, a) => sum + a.count, 0);
     if (total === 0) return { assigned: 0, perUser: [] };
     if (total > 2000) throw invalid("Höchstens 2000 Fälle auf einmal.");
+    await assertNotAbsent(
+      ctx,
+      wanted.map((a) => a.userId),
+    );
     const names = await checkPeople(
       ctx,
       wanted.map((a) => a.userId),
@@ -1409,6 +1582,7 @@ export const reassign = userMutation({
   handler: async (ctx, args) => {
     const access = await requireManage(ctx);
     const targets = [...new Set(args.toUserIds)].filter((id) => id !== args.fromUserId);
+    await assertNotAbsent(ctx, targets);
     const names = await checkPeople(ctx, targets);
     const from = await ctx.db.get(args.fromUserId);
     const rows = (

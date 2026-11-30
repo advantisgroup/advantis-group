@@ -411,14 +411,36 @@ function berlinParts(ms: number) {
 
 /**
  * When a case uploaded at `uploadMs` leaves the Pre-Pool: the third day
- * after the upload at 06:00 Berlin time (upload Monday → Thursday 06:00).
+ * after the upload at 06:00 Berlin time, where a weekend counts as one day
+ * (Vahan, 30.11.): Saturday counts, Sunday doesn't. Monday → Thursday,
+ * Wednesday → Saturday, Thursday → Monday, Friday → Tuesday, Saturday or
+ * Sunday → Wednesday.
  */
 export function prePoolRelease(uploadMs: number): number {
   const p = berlinParts(uploadMs);
-  const guess = Date.UTC(p.y, p.m - 1, p.d + PRE_POOL_DAYS, 6, 0);
+  let day = p.d;
+  for (let left = PRE_POOL_DAYS; left > 0;) {
+    day += 1;
+    if (new Date(Date.UTC(p.y, p.m - 1, day)).getUTCDay() !== 0) left -= 1;
+  }
+  const guess = Date.UTC(p.y, p.m - 1, day, 6, 0);
   const q = berlinParts(guess);
   const offset = Date.UTC(q.y, q.m - 1, q.d, q.h, q.min) - guess;
   return guess - offset;
+}
+
+/** The Berlin calendar day of `ms` as YYYY-MM-DD. */
+export function berlinDay(ms: number): string {
+  const p = berlinParts(ms);
+  return `${p.y}-${String(p.m).padStart(2, "0")}-${String(p.d).padStart(2, "0")}`;
+}
+
+/** Whether a holiday cover runs on the Berlin day `today`. */
+export function deputyActive(
+  d: { from: string; until: string; endedAt?: number | null },
+  today: string,
+): boolean {
+  return d.endedAt == null && d.from <= today && today <= d.until;
 }
 
 /** Whether a case is still in the Pre-Pool at `now`. */

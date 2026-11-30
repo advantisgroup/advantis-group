@@ -482,11 +482,33 @@
   },
   "prePool": {
     "label": "Pre-Pool",
-    "intro": "Neu hochgeladene Fälle – schon verteilbar, für die Kolleginnen ab dem 3. Tag um 6 Uhr in „Neu“ sichtbar.",
+    "intro": "Neu hochgeladene Fälle – schon verteilbar, für die Kolleginnen ab dem 3. Tag um 6 Uhr in „Neu“ sichtbar (Wochenende zählt als ein Tag).",
     "releaseAll": "Alle jetzt freigeben",
     "released": "{count} Fälle freigegeben.",
     "until": "Pre-Pool bis {date}",
     "caseInfo": "Pre-Pool: für die Zuständige erst ab {date} sichtbar.",
     "releaseOne": "Jetzt freigeben"
+  },
+  "deputy": {
+    "title": "Vertretung (Urlaub)",
+    "hint": "Während jemand weg ist, sieht die Vertretung deren Fälle zusätzlich in ihrem Cockpit (markiert mit „für …“) und arbeitet Wiedervorlagen und wichtige Calls ab. Die Fälle bleiben bei der Abwesenden; sie bekommt in der Zeit keine neuen Fälle. Endet automatisch nach „Bis“.",
+    "owner": "Abwesend",
+    "deputy": "Vertreten durch",
+    "from": "Von",
+    "until": "Bis (einschließlich)",
+    "save": "Vertretung anlegen",
+    "saved": "Vertretung angelegt.",
+    "ended": "Vertretung beendet.",
+    "line": "{owner} → vertreten durch {deputy}, {from}–{until}",
+    "active": "läuft",
+    "upcoming": "geplant",
+    "end": "Beenden",
+    "remove": "Entfernen",
+    "awayBadge": "Urlaub bis {until}",
+    "banner": "Du vertrittst {names} – ihre Fälle sind mit „für …“ markiert. Was du einträgst, steht im Verlauf als „i. V.“.",
+    "filterAll": "Alle",
+    "filterMine": "Nur meine",
+    "filterFor": "Für {name}",
+    "badge": "für {name}"
   }
 }

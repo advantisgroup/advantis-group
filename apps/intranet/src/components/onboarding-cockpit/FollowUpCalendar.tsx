@@ -5,7 +5,7 @@ import { useState, type DragEvent, type ReactNode } from "react";
 import { api } from "@advantis/convex/api";
 import { type Id } from "@advantis/convex/dataModel";
 import { useMutation } from "convex/react";
-import { ChevronLeft, ChevronRight, Flag } from "lucide-react";
+import { ChevronLeft, ChevronRight, Flag, Palmtree } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
 
@@ -351,6 +351,11 @@ function CaseChip({
     >
       <span className="flex items-center gap-1.5">
         {c.prio && <Flag className="h-3 w-3 shrink-0 text-destructive" />}
+        {c.coveredFor && (
+          <span title={c.coveredFor}>
+            <Palmtree className="h-3 w-3 shrink-0 text-warn" />
+          </span>
+        )}
         <span className="font-semibold tabular-nums">{c.customerNumber}</span>
         {(c.nextFollowUpTime || showDate) && (
           <span className="ml-auto shrink-0 tabular-nums text-muted-foreground">
