@@ -429,6 +429,20 @@ export function prePoolRelease(uploadMs: number): number {
   return guess - offset;
 }
 
+/** The Berlin calendar day of `ms` as YYYY-MM-DD. */
+export function berlinDay(ms: number): string {
+  const p = berlinParts(ms);
+  return `${p.y}-${String(p.m).padStart(2, "0")}-${String(p.d).padStart(2, "0")}`;
+}
+
+/** Whether a holiday cover runs on the Berlin day `today`. */
+export function deputyActive(
+  d: { from: string; until: string; endedAt?: number | null },
+  today: string,
+): boolean {
+  return d.endedAt == null && d.from <= today && today <= d.until;
+}
+
 /** Whether a case is still in the Pre-Pool at `now`. */
 export function inPrePool(c: { prePoolUntil?: number | null }, now: number): boolean {
   return c.prePoolUntil != null && c.prePoolUntil > now;

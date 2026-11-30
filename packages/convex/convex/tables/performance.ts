@@ -832,6 +832,23 @@ export const performanceTables = {
     .index("by_case", ["caseId"])
     .index("by_openedAt", ["openedAt"]),
 
+  // Holiday cover (Vahan, 30.11.2026): while `ownerUserId` is away
+  // (`from`–`until`, Berlin days, both inclusive) `deputyUserId` sees and
+  // works the owner's cases next to her own; the cases stay the owner's,
+  // and the owner gets no new ones. Set by admins and team leads only.
+  onboardingDeputies: defineTable({
+    ownerUserId: v.id("users"),
+    deputyUserId: v.id("users"),
+    from: v.string(),
+    until: v.string(),
+    /** Ended early by hand. */
+    endedAt: v.optional(v.number()),
+    createdAt: v.number(),
+    createdByName: v.string(),
+  })
+    .index("by_owner", ["ownerUserId"])
+    .index("by_deputy", ["deputyUserId"]),
+
   // Contact log of a case: calls, mails and notes people enter, plus
   // system lines for status and assignment changes.
   onboardingContacts: defineTable({
