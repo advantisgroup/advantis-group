@@ -9,7 +9,7 @@ import { autoCloseCutoff } from "./lib/autoClose";
 import { autoCloseEndFor, recalcAutoClosed } from "./lib/autoCloseDb";
 import { addDays, berlinDate, berlinParts, monthOf } from "./lib/berlin";
 import { latestLockableMonth, lockBoundary } from "./lib/lock";
-import { carryOverExpiry, carryOverFrom, DEFAULT_VACATION_DAYS } from "./lib/vacation";
+import { carryOverExpiry, carryOverFrom, nextYearVacationDays } from "./lib/vacation";
 import { seedHolidays } from "./holidays";
 import {
   formatDate,
@@ -193,7 +193,7 @@ export const vacationYear = internalMutation({
         const row = {
           userId: user._id,
           year,
-          days: previousRow?.days ?? DEFAULT_VACATION_DAYS,
+          days: nextYearVacationDays(previousRow?.days, year),
           carriedOver: carryOverFrom(previous),
           carriedOverExpires: carryOverExpiry(year),
           updatedAt: now,

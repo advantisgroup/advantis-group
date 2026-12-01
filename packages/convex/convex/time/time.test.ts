@@ -735,8 +735,9 @@ describe("hours account and settings", () => {
         .withIndex("by_year", (q) => q.eq("year", 2027))
         .collect(),
     );
+    // 2027 has a one-off extra day for everyone (VACATION_BONUS_DAYS).
     expect(rows.find((row) => row.userId === s.ids.alice)).toMatchObject({
-      days: 24,
+      days: 25,
       carriedOver: 21,
       carriedOverExpires: "2027-03-31",
     });
@@ -752,7 +753,7 @@ describe("hours account and settings", () => {
     );
     expect(expired?.carriedOverExpiredDays).toBe(21);
     const summary = await s.alice.query(api.time.overview.summary, { today: "2027-04-01" });
-    expect(summary.vacation).toMatchObject({ remaining: 24, carriedOverExpired: 21 });
+    expect(summary.vacation).toMatchObject({ remaining: 25, carriedOverExpired: 21 });
   });
 });
 
