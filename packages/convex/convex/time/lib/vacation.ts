@@ -5,6 +5,27 @@ import { type ScheduleLike } from "./schedule";
 /** Full-time entitlement when nobody set one for the person and year. */
 export const DEFAULT_VACATION_DAYS = 24;
 
+/** One-off extra vacation days for everyone, only in that year (not carried
+ *  into the following year's entitlement).
+ *  - 2027: +1 day for everyone (Vahan, 01.12.2026) */
+export const VACATION_BONUS_DAYS: Readonly<Record<number, number>> = { 2027: 1 };
+
+export function vacationBonus(year: number): number {
+  return VACATION_BONUS_DAYS[year] ?? 0;
+}
+
+/** Entitlement when nobody set one for the person and year. */
+export function defaultVacationDays(year: number): number {
+  return DEFAULT_VACATION_DAYS + vacationBonus(year);
+}
+
+/** Entitlement of a new year derived from last year's: last year's one-off
+ *  bonus comes off, this year's goes on. */
+export function nextYearVacationDays(previousDays: number | undefined, year: number): number {
+  if (previousDays === undefined) return defaultVacationDays(year);
+  return Math.max(0, previousDays - vacationBonus(year - 1)) + vacationBonus(year);
+}
+
 export function carryOverExpiry(year: number): string {
   return `${year}-03-31`;
 }
@@ -53,7 +74,7 @@ export function vacationSummary(input: {
   asOf: string;
 }): VacationSummary {
   const allowance = input.allowance ?? {
-    days: DEFAULT_VACATION_DAYS,
+    days: defaultVacationDays(input.year),
     carriedOver: 0,
     carriedOverExpires: carryOverExpiry(input.year),
   };
