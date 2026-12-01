@@ -4,8 +4,9 @@ import { berlinDate } from "../../time/lib/berlin";
 /**
  * Workday math for the Performance forecasts. Days off are the same as in
  * the Zeiterfassung: Bavarian (Nürnberg) public holidays plus the company's
- * own full days off (`time/lib/holidays.ts`). Half days (24.12., 31.12.)
- * still count as workdays.
+ * own full days off (`time/lib/holidays.ts`), plus office closures
+ * (`PERFORMANCE_CLOSURES`). Half days (24.12., 31.12.) otherwise still count
+ * as workdays.
  *
  * Dates are handled as UTC-midnight `Date`s internally (so day arithmetic
  * never shifts across a local-timezone DST boundary) and as ISO
@@ -32,9 +33,19 @@ function addDays(d: Date, n: number): Date {
   return new Date(d.getTime() + n * 86_400_000);
 }
 
+/**
+ * Days the office is closed on top of the holidays, inclusive ISO ranges.
+ * They only change the Performance workday count (forecasts, VM/VJ), not the
+ * Zeiterfassung.
+ * - 2026: open until 23.12., closed 24.–31.12. (Vahan, 01.12.2026)
+ */
+export const PERFORMANCE_CLOSURES: readonly { start: string; end: string; name: string }[] = [
+  { start: "2026-12-24", end: "2026-12-31", name: "Betriebsschließung" },
+];
+
 const holidaysCache = new Map<number, Map<string, string>>();
 
-/** Full days off of a year (Nürnberg + company rules): ISO date -> name. */
+/** Full days off of a year (Nürnberg + company rules + closures): ISO date -> name. */
 export function holidays(year: number): Map<string, string> {
   const cached = holidaysCache.get(year);
   if (cached) return cached;
@@ -43,6 +54,17 @@ export function holidays(year: number): Map<string, string> {
       .filter((h) => h.fraction >= 1)
       .map((h) => [h.date, h.name] as const),
   );
+  for (const closure of PERFORMANCE_CLOSURES) {
+    for (
+      let d = parseISODate(closure.start);
+      d.getTime() <= parseISODate(closure.end).getTime();
+      d = addDays(d, 1)
+    ) {
+      if (d.getUTCFullYear() !== year) continue;
+      const iso = toISODate(d);
+      if (!map.has(iso)) map.set(iso, closure.name);
+    }
+  }
   holidaysCache.set(year, map);
   return map;
 }
