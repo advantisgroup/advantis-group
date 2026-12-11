@@ -288,7 +288,8 @@ describe("onboarding cockpit", () => {
   });
 
   test("re-import keeps status and assignee, flags customers that dropped out", async () => {
-    const { as, ids } = await setup();
+    vi.useFakeTimers();
+    const { t, as, ids } = await setup();
     const admin = as("admin");
     const first = await importReport(admin, [
       { customerNumber: "100", name: "Alpha", reportStatus: "Fresh" },
@@ -310,7 +311,11 @@ describe("onboarding cockpit", () => {
       { customerNumber: "0100", name: "Alpha GmbH", reportStatus: "Fresh" },
       { customerNumber: "300", name: "Gamma" },
     ]);
-    expect(second).toMatchObject({ created: 1, updated: 1, missing: 1 });
+    expect(second).toMatchObject({ created: 1, updated: 1 });
+    // „Fehlt im Report“ wird in Teilen nachgezogen (11.12.2026).
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const log = await admin.query(api.performance.onboarding.imports, {});
+    expect(log[0]).toMatchObject({ finished: true, missing: 1 });
 
     cases = await admin.query(api.performance.onboarding.list, {});
     expect(cases).toHaveLength(3);
@@ -323,6 +328,7 @@ describe("onboarding cockpit", () => {
       inReport: true,
     });
     expect(cases.find((c) => c.customerNumber === "200")!.inReport).toBe(false);
+    vi.useRealTimers();
   });
 
   test("prio list marks matching cases and counts unknown numbers", async () => {
