@@ -869,6 +869,29 @@ export const performanceTables = {
     .index("by_case", ["caseId"])
     .index("by_at", ["at"]),
 
+  // One row per past Berlin day: the cockpit log entries that count for the
+  // Onboarding tab, in short form (11.12.2026). The tab read the whole log
+  // for trend, VM and VJ and would have hit Convex's read limit in early
+  // 2027; now it reads these rows plus today's log only. Built nightly by
+  // `performance/onboardingKpis:buildEventDays`. `users`/`cases` are lookup
+  // lists, `events[].u`/`.c` index into them.
+  onboardingEventDays: defineTable({
+    day: v.string(),
+    builtAt: v.number(),
+    users: v.array(v.string()),
+    cases: v.array(v.string()),
+    events: v.array(
+      v.object({
+        u: v.number(),
+        c: v.number(),
+        k: v.string(),
+        f: v.optional(v.string()),
+        t: v.optional(v.string()),
+        o: v.optional(v.string()),
+      }),
+    ),
+  }).index("by_day", ["day"]),
+
   // Team setup of the cockpit (one row): who works onboarding cases (the
   // distribution splits between them) and who leads the team (may
   // distribute like an admin). `pausedUserIds` stay in the team but get no

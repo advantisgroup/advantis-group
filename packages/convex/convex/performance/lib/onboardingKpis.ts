@@ -95,6 +95,15 @@ export function contactOf(e: CockpitEvent): "reached" | "not_reached" | "email" 
   return e.kind === "reached" || e.kind === "not_reached" || e.kind === "email" ? e.kind : null;
 }
 
+/** Whether an entry changes any figure (contacts, milestones, closing).
+ * Only these go into the stored day summaries (`onboardingEventDays`). */
+export function isCounted(e: CockpitEvent): boolean {
+  if (contactOf(e)) return true;
+  if (e.kind === "milestone") return !!e.fromValue && !!MILESTONE_KEY[e.fromValue];
+  if (e.kind === "status") return !!e.toValue && !!CLOSED_BY_NAME[e.toValue];
+  return false;
+}
+
 export interface ContactDay {
   date: string;
   reached: number;
