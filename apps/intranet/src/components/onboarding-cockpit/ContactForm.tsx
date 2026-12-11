@@ -184,7 +184,15 @@ export function ContactForm({
         );
       } else {
         const text = [freetext.trim(), note.trim()].filter(Boolean).join("\n") || undefined;
-        const result = await setOutcome({ caseId, path, text, channel, ...follow, ...withTicks });
+        const result = await setOutcome({
+          caseId,
+          path,
+          text,
+          channel,
+          note: note.trim() || undefined,
+          ...follow,
+          ...withTicks,
+        });
         toast.success(
           [...Object.values(CLOSES_TO), "tollOnly"].includes(result.status)
             ? t("situation.closed", { status: statusName(result.status) })

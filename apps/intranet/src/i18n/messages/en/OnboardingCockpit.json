@@ -228,7 +228,8 @@
     "overdue": "{count, plural, one {# follow-up overdue} other {# follow-ups overdue}}",
     "overdueHint": "Click to reschedule or drag into the calendar.",
     "hint": "Click a follow-up to open the customer file. Drag it to another day or time to move it. Click a day to open the day view.",
-    "moved": "Follow-up moved."
+    "moved": "Follow-up moved.",
+    "dayCount": "{count, plural, one {# follow-up} other {# follow-ups}}"
   },
   "viewAs": {
     "label": "View as",
@@ -510,5 +511,10 @@
     "filterMine": "Only mine",
     "filterFor": "For {name}",
     "badge": "for {name}"
+  },
+  "table": {
+    "shown": "{shown} of {total} cases",
+    "more": "Show {count} more",
+    "all": "Show all"
   }
 }

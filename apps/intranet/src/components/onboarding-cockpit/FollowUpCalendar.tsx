@@ -74,7 +74,10 @@ export function FollowUpCalendar({
   const overdue = rows.filter((c) => c.nextFollowUp! < today);
 
   const byCell = new Map<string, CaseRow[]>();
+  /** Follow-ups per day, shown next to the date in the header (11.12.). */
+  const perDay = new Map<string, number>();
   for (const c of rows) {
+    perDay.set(c.nextFollowUp!, (perDay.get(c.nextFollowUp!) ?? 0) + 1);
     const key = `${c.nextFollowUp}|${hourOf(c.nextFollowUpTime)}`;
     byCell.set(key, [...(byCell.get(key) ?? []), c]);
   }
@@ -246,10 +249,23 @@ export function FollowUpCalendar({
                 <span className="block font-medium uppercase text-muted-foreground">
                   {date.toLocaleDateString(locale, { weekday: "short" })}
                 </span>
-                <span
-                  className={cn("text-base font-semibold tabular-nums", isToday && "text-primary")}
-                >
-                  {date.toLocaleDateString(locale, { day: "numeric", month: "numeric" })}
+                <span className="flex items-baseline gap-1.5">
+                  <span
+                    className={cn(
+                      "text-base font-semibold tabular-nums",
+                      isToday && "text-primary",
+                    )}
+                  >
+                    {date.toLocaleDateString(locale, { day: "numeric", month: "numeric" })}
+                  </span>
+                  {(perDay.get(d) ?? 0) > 0 && (
+                    <span
+                      className="rounded-full bg-muted px-1.5 text-[11px] font-medium tabular-nums text-muted-foreground"
+                      title={t("calendar.dayCount", { count: perDay.get(d) ?? 0 })}
+                    >
+                      {perDay.get(d)}
+                    </span>
+                  )}
                 </span>
               </button>
             );

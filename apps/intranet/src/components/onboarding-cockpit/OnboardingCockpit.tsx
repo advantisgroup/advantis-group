@@ -107,6 +107,9 @@ const NOBODY = "__none";
 
 type Assignee = { userId: Id<"users">; name: string };
 
+/** Rows a case table shows at first and per "more" click. */
+const TABLE_PAGE = 100;
+
 /**
  * Onboarding-Cockpit (own sidebar entry under Performance): the team's work
  * list. Admins see all cases, distribute them and import the Salesforce
@@ -1022,7 +1025,17 @@ function CaseTable({
   const t = useTranslations("OnboardingCockpit");
   const locale = useLocale();
   const now = Date.now();
+  // 11.12.2026: with 2,000+ cases every row in the DOM made the cockpit
+  // sluggish – show them in pages; a new filter starts at the top again.
+  const [limit, setLimit] = useState(TABLE_PAGE);
+  const signature = `${rows.length}|${rows[0]?._id ?? ""}`;
+  const [seen, setSeen] = useState(signature);
+  if (seen !== signature) {
+    setSeen(signature);
+    setLimit(TABLE_PAGE);
+  }
   if (rows.length === 0) return <EmptyState title={empty} />;
+  const visible = rows.length > limit ? rows.slice(0, limit) : rows;
 
   return (
     <div className="overflow-x-auto rounded-xl border bg-card border-border/70">
@@ -1047,7 +1060,7 @@ function CaseTable({
           </TableRow>
         </TableHeader>
         <TableBody>
-          {rows.map((c) => (
+          {visible.map((c) => (
             <TableRow
               key={c._id}
               className={cn("cursor-pointer", c.prio && isOpen(c) && "bg-destructive/[0.04]")}
@@ -1143,6 +1156,19 @@ function CaseTable({
           ))}
         </TableBody>
       </Table>
+      {rows.length > visible.length && (
+        <div className="flex flex-wrap items-center justify-center gap-3 border-t px-4 py-3 text-sm border-border/70">
+          <span className="text-muted-foreground">
+            {t("table.shown", { shown: visible.length, total: rows.length })}
+          </span>
+          <Button variant="outline" size="sm" onClick={() => setLimit(limit + TABLE_PAGE)}>
+            {t("table.more", { count: Math.min(TABLE_PAGE, rows.length - visible.length) })}
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => setLimit(rows.length)}>
+            {t("table.all")}
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

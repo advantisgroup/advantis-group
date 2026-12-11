@@ -865,6 +865,8 @@ export const addContact = userMutation({
     const now = Date.now();
     if (args.kind !== "note" || note) await log(ctx, access, row._id, { kind: args.kind, note });
     const patch: Partial<Doc<"onboardingCases">> = { updatedAt: now };
+    // The latest note shows under the customer number in the lists (11.12.).
+    if (note) patch.note = note.slice(0, 2000);
     if (args.milestones) await applyMilestones(ctx, access, row, patch, args.milestones);
     if (isContactAttempt(args.kind)) {
       patch.lastContactAt = now;
@@ -901,6 +903,9 @@ export const setOutcome = userMutation({
     milestones: v.optional(v.array(milestoneValidator)),
     /** Closes the case as a special case ("Nur Mautboxen"). */
     status: v.optional(v.literal("tollOnly")),
+    /** The note field of "Kontakt festhalten" on its own (it is also part
+     * of `text`): kept on the case as its latest note (11.12.). */
+    note: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const access = await requireAccess(ctx);
@@ -932,6 +937,8 @@ export const setOutcome = userMutation({
       outcomeByName: access.name,
       updatedAt: now,
     };
+    const ownNote = args.note?.trim().slice(0, 2000);
+    if (ownNote) patch.note = ownNote;
     if (kind !== "other") {
       patch.lastContactAt = now;
       patch.lastContactKind =
@@ -1902,6 +1909,40 @@ export const markMissingBatch = internalMutation({
     if (!page.isDone) {
       await ctx.scheduler.runAfter(0, internal.performance.onboarding.markMissingBatch, {
         importId,
+        cursor: page.continueCursor,
+      });
+    }
+  },
+});
+
+/** Entry kinds whose note someone typed (not system lines like "Verteilung"). */
+const NOTE_KINDS = new Set(["note", "email", "reached", "not_reached", "outcome"]);
+
+/**
+ * Once (11.12.2026): puts each open case's latest typed note from its log
+ * onto the case, so it shows under the customer number again. Cases
+ * without a typed note keep what they have. Runs in parts:
+ *   npx convex run --prod performance/onboarding:backfillLastNotes '{}'
+ */
+export const backfillLastNotes = internalMutation({
+  args: { cursor: v.optional(v.union(v.string(), v.null())) },
+  handler: async (ctx, { cursor }) => {
+    const page = await ctx.db
+      .query("onboardingCases")
+      .paginate({ cursor: cursor ?? null, numItems: 200 });
+    for (const r of page.page) {
+      if (r.archivedAt) continue;
+      const recent = await ctx.db
+        .query("onboardingContacts")
+        .withIndex("by_case", (q) => q.eq("caseId", r._id))
+        .order("desc")
+        .take(100);
+      const hit = recent.find((c) => c.note?.trim() && NOTE_KINDS.has(c.kind));
+      const note = hit?.note?.trim().slice(0, 2000);
+      if (note && note !== r.note) await ctx.db.patch(r._id, { note });
+    }
+    if (!page.isDone) {
+      await ctx.scheduler.runAfter(0, internal.performance.onboarding.backfillLastNotes, {
         cursor: page.continueCursor,
       });
     }
