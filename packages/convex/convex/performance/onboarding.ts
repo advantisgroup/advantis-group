@@ -1824,15 +1824,14 @@ async function finishImport(ctx: MutationCtx, importId: Id<"onboardingImports">)
   let missing = imp.missing;
   if (imp.kind === "report") {
     if (imp.rows === 0) throw invalid("Der Report enthielt keine Fälle.");
+    // 11.12.2026: alle Fälle in einem Durchlauf lesen und ändern lief nach
+    // der Störung (04.–11.12.) ins Zeit-/Lese-Limit. „Fehlt im Report“ wird
+    // jetzt in Teilen markiert; die Zahl im Import-Log wächst dabei mit.
     missing = 0;
-    const all = await ctx.db.query("onboardingCases").collect();
-    for (const row of all) {
-      if (row.lastImportId === imp._id || row.archivedAt) continue;
-      // Entered by hand and never in a report: nothing to miss.
-      if (row.manual && !row.lastImportId) continue;
-      if (row.inReport) await ctx.db.patch(row._id, { inReport: false, updatedAt: Date.now() });
-      missing++;
-    }
+    await ctx.scheduler.runAfter(0, internal.performance.onboarding.markMissingBatch, {
+      importId: imp._id,
+      cursor: null,
+    });
   }
   await ctx.db.patch(imp._id, { finishedAt: Date.now(), missing });
   const fresh = await ctx.db.get(imp._id);
@@ -1870,6 +1869,43 @@ export const serverImportChunk = internalMutation({
 export const serverImportFinish = internalMutation({
   args: { importId: v.id("onboardingImports") },
   handler: async (ctx, args) => await finishImport(ctx, args.importId),
+});
+
+const MISSING_BATCH = 300;
+
+/** „Nicht mehr im Report“ für einen abgeschlossenen Report-Import, in Teilen. */
+export const markMissingBatch = internalMutation({
+  args: {
+    importId: v.id("onboardingImports"),
+    cursor: v.union(v.string(), v.null()),
+  },
+  handler: async (ctx, { importId, cursor }) => {
+    const imp = await ctx.db.get(importId);
+    if (!imp) return;
+    // A newer report import decides what is missing – stop this one.
+    const latest = (await ctx.db.query("onboardingImports").order("desc").take(50)).find(
+      (i) => i.kind === "report",
+    );
+    if (latest && latest._id !== importId) return;
+    const page = await ctx.db
+      .query("onboardingCases")
+      .paginate({ cursor, numItems: MISSING_BATCH });
+    let missing = 0;
+    for (const row of page.page) {
+      if (row.lastImportId === imp._id || row.archivedAt) continue;
+      // Entered by hand and never in a report: nothing to miss.
+      if (row.manual && !row.lastImportId) continue;
+      if (row.inReport) await ctx.db.patch(row._id, { inReport: false, updatedAt: Date.now() });
+      missing++;
+    }
+    await ctx.db.patch(imp._id, { missing: imp.missing + missing });
+    if (!page.isDone) {
+      await ctx.scheduler.runAfter(0, internal.performance.onboarding.markMissingBatch, {
+        importId,
+        cursor: page.continueCursor,
+      });
+    }
+  },
 });
 
 // ------------------------------------------------------------- cleanup
