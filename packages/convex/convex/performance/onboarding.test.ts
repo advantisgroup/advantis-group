@@ -6,7 +6,7 @@
 import { convexTest } from "convex-test";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import { api } from "../_generated/api";
+import { api, internal } from "../_generated/api";
 import schema from "../schema";
 import { modules } from "../test.setup";
 import {
@@ -518,6 +518,40 @@ describe("onboarding cockpit", () => {
     const detail = await admin.query(api.performance.onboarding.get, { caseId: c._id });
     expect(detail).toMatchObject({ status: "done", nextFollowUp: null });
     expect(detail.closedAt).not.toBeNull();
+  });
+
+  test("the latest typed note shows in the list; backfill takes it from the log", async () => {
+    vi.useFakeTimers();
+    const { t, as } = await setup();
+    const admin = as("admin");
+    await importReport(admin, [{ customerNumber: "100" }, { customerNumber: "200" }]);
+    const cases = await admin.query(api.performance.onboarding.list, {});
+    const a = cases.find((x) => x.customerNumber === "100")!;
+    const b = cases.find((x) => x.customerNumber === "200")!;
+    await admin.mutation(api.performance.onboarding.setOutcome, {
+      caseId: a._id,
+      path: ["notReached"],
+      text: "Warten bis aktiv",
+      note: "Warten bis aktiv",
+    });
+    await admin.mutation(api.performance.onboarding.addContact, {
+      caseId: b._id,
+      kind: "note",
+      note: "Ruft selbst zurück",
+    });
+    let list = await admin.query(api.performance.onboarding.list, {});
+    expect(list.find((x) => x._id === a._id)?.note).toBe("Warten bis aktiv");
+    expect(list.find((x) => x._id === b._id)?.note).toBe("Ruft selbst zurück");
+
+    // Older cases: the note only lives in the log.
+    await t.run(async (ctx) => {
+      await ctx.db.patch(a._id, { note: undefined });
+    });
+    await t.mutation(internal.performance.onboarding.backfillLastNotes, {});
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    list = await admin.query(api.performance.onboarding.list, {});
+    expect(list.find((x) => x._id === a._id)?.note).toBe("Warten bis aktiv");
+    vi.useRealTimers();
   });
 
   test("phases: first contact, milestones, cancel goes to winback", async () => {

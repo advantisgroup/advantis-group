@@ -228,7 +228,8 @@
     "overdue": "{count, plural, one {# Wiedervorlage überfällig} other {# Wiedervorlagen überfällig}}",
     "overdueHint": "Zum Verschieben anklicken oder in den Kalender ziehen.",
     "hint": "Wiedervorlage anklicken öffnet die Kundenakte. Zum Verschieben auf einen anderen Tag oder eine andere Uhrzeit ziehen. Klick auf einen Tag öffnet die Tagesansicht.",
-    "moved": "Wiedervorlage verschoben."
+    "moved": "Wiedervorlage verschoben.",
+    "dayCount": "{count, plural, one {# Wiedervorlage} other {# Wiedervorlagen}}"
   },
   "viewAs": {
     "label": "Ansicht als",
@@ -510,5 +511,10 @@
     "filterMine": "Nur meine",
     "filterFor": "Für {name}",
     "badge": "für {name}"
+  },
+  "table": {
+    "shown": "{shown} von {total} Fällen",
+    "more": "Weitere {count} anzeigen",
+    "all": "Alle anzeigen"
   }
 }
