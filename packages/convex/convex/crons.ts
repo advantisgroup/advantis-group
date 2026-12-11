@@ -91,6 +91,15 @@ if (process.env.DISABLE_CRONS !== "true") {
     internal.org.trash.purgeExpired,
     {},
   );
+  // Day summaries of the cockpit log for the Onboarding tab (11.12.2026):
+  // yesterday and the two days before, after midnight Berlin.
+  crons.daily(
+    "performance: onboarding day summaries",
+    { hourUTC: 0, minuteUTC: 25 },
+    internal.performance.onboardingKpis.buildEventDays,
+    {},
+  );
+
   // Keeps the completed-month badge cache (performanceBadgeCache) current so
   // teamDashboard/employeeDetail don't recompute every past month per view.
   // Freezes a month from its 3rd day after month end (late call reports)

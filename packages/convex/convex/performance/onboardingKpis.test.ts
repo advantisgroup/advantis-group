@@ -6,7 +6,7 @@
 import { convexTest } from "convex-test";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import { api } from "../_generated/api";
+import { api, internal } from "../_generated/api";
 import schema from "../schema";
 import { modules } from "../test.setup";
 import { berlinInstant } from "../time/lib/berlin";
@@ -152,7 +152,7 @@ describe("onboarding tab", () => {
   test("cockpit team and lead join the linked dashboard; figures per person with VM", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-11-04T15:00:00Z"));
-    const { ids, as } = await setup();
+    const { t, ids, as } = await setup();
 
     await as("admin").mutation(api.performance.dashboards.update, {
       companyId: ids.companyId,
@@ -161,6 +161,31 @@ describe("onboarding tab", () => {
       departmentIds: [],
       onboardingCockpit: true,
     });
+
+    // Stored day summaries (past days) give the same figures as the raw log.
+    const before = await as("lead").query(api.performance.onboardingKpis.team, {
+      companyId: ids.companyId,
+      ym: "2026-11",
+    });
+    for (const from of ["2026-04-01", "2026-09-01", "2026-10-01", "2026-10-06", "2026-10-11"]) {
+      await t.mutation(internal.performance.onboardingKpis.buildEventDays, { from });
+    }
+    for (let d = new Date("2026-10-16T00:00:00Z"); d < new Date("2026-11-04T00:00:00Z");) {
+      await t.mutation(internal.performance.onboardingKpis.buildEventDays, {
+        from: d.toISOString().slice(0, 10),
+      });
+      d.setUTCDate(d.getUTCDate() + 5);
+    }
+    const stored = await t.run((ctx) => ctx.db.query("onboardingEventDays").collect());
+    expect(stored.some((d) => d.day === "2026-11-03")).toBe(true);
+    expect(stored.some((d) => d.day === "2026-11-04")).toBe(false);
+    const after = await as("lead").query(api.performance.onboardingKpis.team, {
+      companyId: ids.companyId,
+      ym: "2026-11",
+    });
+    expect(after.rows).toEqual(before.rows);
+    expect(after.trend).toEqual(before.trend);
+    expect(after.days).toEqual(before.days);
 
     // The cockpit lead sees the team view.
     const me = await as("lead").query(api.performance.access.me, {});

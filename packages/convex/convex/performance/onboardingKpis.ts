@@ -10,8 +10,11 @@
  */
 import { ConvexError, v } from "convex/values";
 
+import { internal } from "../_generated/api";
+
 import { type Doc, type Id } from "../_generated/dataModel";
-import { userQuery } from "../functions";
+import { type MutationCtx } from "../_generated/server";
+import { internalMutation, userQuery } from "../functions";
 import { berlinDate, berlinInstant } from "../time/lib/berlin";
 import { loadViewer, requireTeamView, requireViewableEmployee } from "./lib/access";
 import { monthBounds, monthCompleted, shiftYm, type Snapshot, sumTeam } from "./lib/kpi";
@@ -23,6 +26,7 @@ import {
   type CockpitEvent,
   cockpitCounts,
   contactDays,
+  isCounted,
   onboardingValues,
   sumCockpit,
 } from "./lib/onboardingKpis";
@@ -92,6 +96,124 @@ export async function cockpitEvents(ctx: Ctx, from: string, to: string): Promise
     .filter((e) => e.day >= from && e.day <= to);
 }
 
+function nextIso(day: string): string {
+  const d = new Date(`${day}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * Like `cockpitEvents`, but past days come from the stored day summaries
+ * (`onboardingEventDays`); only today and days without a summary are read
+ * from the log itself. Same events as far as the figures go.
+ */
+export async function cockpitEventsStored(
+  ctx: Ctx,
+  from: string,
+  to: string,
+): Promise<CockpitEvent[]> {
+  const today = toISODate(todayBerlin());
+  const last = to < today ? to : today;
+  if (from > last) return [];
+  const docs = await ctx.db
+    .query("onboardingEventDays")
+    .withIndex("by_day", (q) => q.gte("day", from).lte("day", last))
+    .collect();
+  const out: CockpitEvent[] = [];
+  const built = new Set<string>();
+  for (const d of docs) {
+    if (d.day >= today) continue;
+    built.add(d.day);
+    for (const e of d.events) {
+      out.push({
+        caseId: d.cases[e.c],
+        byUserId: d.users[e.u],
+        kind: e.k,
+        fromValue: e.f,
+        toValue: e.t,
+        outcomeKind: e.o,
+        day: d.day,
+      });
+    }
+  }
+  const raw: string[] = [];
+  for (let d = from; d <= last; d = nextIso(d)) if (!built.has(d)) raw.push(d);
+  if (raw.length) {
+    const want = new Set(raw);
+    const events = await cockpitEvents(ctx, raw[0], raw[raw.length - 1]);
+    for (const e of events) if (want.has(e.day)) out.push(e);
+  }
+  return out;
+}
+
+/** Stores the day summary of one past Berlin day (replaces an older one). */
+async function buildDay(ctx: MutationCtx, day: string): Promise<number> {
+  const events = (await cockpitEvents(ctx, day, day)).filter(isCounted);
+  const users: string[] = [];
+  const cases: string[] = [];
+  const idx = (list: string[], id: string) => {
+    let i = list.indexOf(id);
+    if (i < 0) i = list.push(id) - 1;
+    return i;
+  };
+  const row = {
+    day,
+    builtAt: Date.now(),
+    events: events.map((e) => ({
+      u: idx(users, e.byUserId),
+      c: idx(cases, e.caseId),
+      k: e.kind,
+      // Outcomes need only the channel when it's e-mail; milestones and
+      // closing need their values.
+      f: e.kind === "outcome" ? (e.fromValue === "email" ? "email" : undefined) : e.fromValue,
+      t: e.kind === "outcome" ? undefined : e.toValue,
+      o: e.outcomeKind,
+    })),
+    users,
+    cases,
+  };
+  const old = await ctx.db
+    .query("onboardingEventDays")
+    .withIndex("by_day", (q) => q.eq("day", day))
+    .collect();
+  for (const o of old) await ctx.db.delete(o._id);
+  await ctx.db.insert("onboardingEventDays", row);
+  return events.length;
+}
+
+const BUILD_DAYS_PER_RUN = 5;
+
+/**
+ * Builds the day summaries. Without `from`: the last three days before today
+ * (nightly cron; also picks up late entries). With `from`: every day from
+ * there to yesterday, a few per run (first fill / repair):
+ *   npx convex run --prod performance/onboardingKpis:buildEventDays '{\"from\":\"2026-10-01\"}'
+ */
+export const buildEventDays = internalMutation({
+  args: { from: v.optional(v.string()) },
+  handler: async (ctx, { from }) => {
+    const today = toISODate(todayBerlin());
+    let start = from;
+    if (!start) {
+      const d = parseISODate(today);
+      d.setUTCDate(d.getUTCDate() - 3);
+      start = toISODate(d);
+    }
+    let day = start;
+    let n = 0;
+    while (day < today && n < BUILD_DAYS_PER_RUN) {
+      await buildDay(ctx, day);
+      day = nextIso(day);
+      n++;
+    }
+    if (day < today) {
+      await ctx.scheduler.runAfter(0, internal.performance.onboardingKpis.buildEventDays, {
+        from: day,
+      });
+    }
+  },
+});
+
 /**
  * Cockpit events loaded once per calendar month and request. A dashboard
  * query asks for the same month several times (current period, chart, trend,
@@ -105,7 +227,7 @@ export function cockpitEventsLoader(ctx: Ctx) {
     let hit = byMonth.get(ym);
     if (!hit) {
       const { start, end } = monthBounds(ym);
-      hit = cockpitEvents(ctx, start, end);
+      hit = cockpitEventsStored(ctx, start, end);
       byMonth.set(ym, hit);
     }
     return hit;
