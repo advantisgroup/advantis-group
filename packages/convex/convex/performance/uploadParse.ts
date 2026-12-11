@@ -558,6 +558,15 @@ async function importOnboardingReport(
   if (parsed.rows.length === 0) {
     return { status: "empty", reportDate: toISODate(todayBerlin()) };
   }
+  // 04.12.2026: "KI_Opp_Reportall" (34.489 Zeilen) landete hier und legte
+  // 32.000 Schein-Fälle an – Cockpit und Uploads standen danach still.
+  // Der tägliche Onboarding-Report hat ein paar hundert Zeilen.
+  if (parsed.rows.length > ONBOARDING_MAX_ROWS) {
+    throw new ConvexError({
+      code: "validation",
+      message: `Der Report hat ${parsed.rows.length.toLocaleString("de-DE")} Zeilen – das ist kein Onboarding-Report (KI_Onboarding_all hat ein paar hundert). Bitte die richtige Datei wählen.`,
+    });
+  }
   const importId = await runSafely("onboardingImportStart", () =>
     ctx.runMutation(internal.performance.onboarding.serverImportStart, {
       fileName: filename,
@@ -585,6 +594,13 @@ async function importOnboardingReport(
 }
 
 const ONBOARDING_CHUNK = 200;
+
+/** "KI_Onboarding_all-2026-12-07-….xlsx" – the cockpit's daily report. */
+function isOnboardingReportName(filename: string): boolean {
+  return /onboarding/i.test(filename) && !/opp|lead/i.test(filename.replace(/onboarding/gi, ""));
+}
+/** Obergrenze für einen Onboarding-Report im Cockpit (täglich ~300–400). */
+const ONBOARDING_MAX_ROWS = 3000;
 
 async function processReport(
   ctx: ActionCtx,
@@ -706,6 +722,14 @@ async function processReport(
     kind !== "sales" &&
     (await ctx.runQuery(internal.performance.onboarding.isCockpitDashboard, { companyId }))
   ) {
+    // Only the Onboarding report goes into the cockpit – a Lead/Opp report
+    // looks the same to the parser (04.12.2026: KI_Opp_Reportall).
+    if (!isOnboardingReportName(filename)) {
+      throw wrongDashboard(
+        sf.kind === "lead" ? "Der Salesforce-Lead-Report" : "Der Salesforce-Opportunity-Report",
+        "Sales-Dashboard",
+      );
+    }
     return importOnboardingReport(ctx, rows, filename, uploadedBy);
   }
   if (sf && kind !== "sales") {

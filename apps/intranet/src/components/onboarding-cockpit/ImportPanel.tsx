@@ -169,6 +169,14 @@ function ReportImport() {
       return;
     }
     const total = parsed.rows.length;
+    // 04.12.2026: ein Opportunity-Report (34.489 Zeilen) legte 32.000
+    // Schein-Fälle an. Der Onboarding-Report hat ein paar hundert Zeilen.
+    if (total > 3000) {
+      toast.error(
+        `${total.toLocaleString("de-DE")} Zeilen – das ist kein Onboarding-Report (KI_Onboarding_all hat ein paar hundert). Bitte die richtige Datei wählen.`,
+      );
+      return;
+    }
     setProgress({ done: 0, total });
     try {
       const importId = await start({ kind: "report", fileName: sheet.fileName });

@@ -1871,3 +1871,80 @@ export const serverImportFinish = internalMutation({
   args: { importId: v.id("onboardingImports") },
   handler: async (ctx, args) => await finishImport(ctx, args.importId),
 });
+
+// ------------------------------------------------------------- cleanup
+//
+// 04.12.2026: "KI_Opp_Reportall" (34.489 Zeilen, Opportunity-Report) wurde
+// auf dem Onboarding-Dashboard hochgeladen und legte ~32.000 Schein-Fälle an.
+// Seitdem liest die Admin-Liste > 16 MB (Convex-Limit) → Cockpit stürzt ab,
+// und jeder Report-Import bricht im Abschluss ab.
+//
+// Löscht nur Fälle, die (a) während eines solchen Fehl-Imports angelegt
+// wurden, (b) seither in keinem anderen Import vorkamen, (c) niemandem
+// zugewiesen sind und (d) weder Kontakt-Verlauf noch Case haben.
+// Läuft in Teilen weiter; `dryRun: true` zählt nur.
+//   npx convex run --prod performance/onboarding:cleanupWrongImport '{"dryRun":true}'
+
+const WRONG_IMPORT_RE = /opp_report|lead_report/i;
+const CLEANUP_BATCH = 400;
+
+export const cleanupWrongImport = internalMutation({
+  args: {
+    dryRun: v.boolean(),
+    cursor: v.optional(v.union(v.string(), v.null())),
+    deleted: v.optional(v.number()),
+    kept: v.optional(v.number()),
+  },
+  handler: async (ctx, args): Promise<{ deleted: number; kept: number; done: boolean }> => {
+    const bad = (await ctx.db.query("onboardingImports").order("desc").take(200)).filter(
+      (i) => i.kind === "report" && WRONG_IMPORT_RE.test(i.fileName),
+    );
+    if (bad.length === 0) return { deleted: 0, kept: 0, done: true };
+    const badIds = new Set<string>(bad.map((i) => i._id));
+    const from = Math.min(...bad.map((i) => i.startedAt));
+    const until = Math.max(...bad.map((i) => i.startedAt)) + 60 * 60 * 1000;
+
+    const page = await ctx.db
+      .query("onboardingCases")
+      .withIndex("by_creation_time", (q) => q.gte("_creationTime", from).lt("_creationTime", until))
+      .paginate({ cursor: args.cursor ?? null, numItems: CLEANUP_BATCH });
+
+    let deleted = args.deleted ?? 0;
+    let kept = args.kept ?? 0;
+    for (const r of page.page) {
+      if (!r.lastImportId || !badIds.has(r.lastImportId)) continue;
+      const touched =
+        !!r.assigneeUserId ||
+        !!r.archivedAt ||
+        !!r.manual ||
+        !!(await ctx.db
+          .query("onboardingContacts")
+          .withIndex("by_case", (q) => q.eq("caseId", r._id))
+          .first()) ||
+        !!(await ctx.db
+          .query("onboardingTickets")
+          .withIndex("by_case", (q) => q.eq("caseId", r._id))
+          .first());
+      if (touched) {
+        kept++;
+        continue;
+      }
+      if (!args.dryRun) await ctx.db.delete(r._id);
+      deleted++;
+    }
+
+    if (!page.isDone) {
+      await ctx.scheduler.runAfter(0, internal.performance.onboarding.cleanupWrongImport, {
+        dryRun: args.dryRun,
+        cursor: page.continueCursor,
+        deleted,
+        kept,
+      });
+    } else {
+      console.info(
+        `[onboarding cleanup] ${args.dryRun ? "Probelauf" : "Gelöscht"}: ${deleted}, behalten (bearbeitet/zugewiesen): ${kept}`,
+      );
+    }
+    return { deleted, kept, done: page.isDone };
+  },
+});
